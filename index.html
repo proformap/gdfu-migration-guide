@@ -1,0 +1,613 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>OTAFIX to GDFU guide</title>
+<meta name="claude:search" content="A step-by-step web guide for moving MeshCore nRF52 repeaters from the OTAFIX Bluetooth bootloader to the GDFU bootloader, which takes firmware updates over LoRa radio. Readers move through seven screens with a step bar and Previous and Next buttons, pick their repeater board and band so later steps show the right file names, and tick off checklists. Clean white field-manual look with blue accents, like a setup wizard.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Space+Grotesk:wght@500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#ffffff,#0e1014);--ink:light-dark(#0f1115,#eceef3);--mute:light-dark(#4a5160,#a7aebc);--line:light-dark(#e2e4e9,#2a2f39);--panel:light-dark(#f4f5f7,#181b22);--blue:light-dark(#2347d9,#8aa4ff);--bt:light-dark(#f2f5ff,#161e3b);--warn:light-dark(#b93c0b,#ff9d70);--wt:light-dark(#fff4ec,#2b1b12);--cb:light-dark(#eaedf3,#262b37)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html{scroll-padding-top:130px}
+body{margin:0;background:var(--bg);color:var(--ink);font:17px/1.6 Inter,system-ui,sans-serif;overflow-x:clip}
+h1,h2,h3{font-family:'Space Grotesk',Inter,sans-serif;font-weight:600;line-height:1.1;margin:0}
+h1{font-size:clamp(34px,6vw,52px);letter-spacing:-.02em}h2{font-size:clamp(22px,3vw,26px)}
+p{margin:0}a{color:var(--blue)}button{font:inherit;color:inherit}
+code{font-family:'JetBrains Mono',ui-monospace,monospace;font-size:.86em;background:var(--cb);padding:1px 6px;border-radius:6px;overflow-wrap:anywhere}
+.ui{font-weight:600;font-size:.9em;border:1.5px solid currentColor;padding:0 7px;border-radius:7px;white-space:nowrap}
+.mute{color:var(--mute)}.sm{font-size:15px}.red{color:var(--warn);font-weight:600}
+.wrap{max-width:860px;margin:0 auto;padding-inline:max(20px,env(safe-area-inset-left,0px))}
+svg.i{width:24px;height:24px;flex:none;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
+:focus-visible{outline:3px solid var(--blue);outline-offset:2px;border-radius:6px}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+
+<style>
+.top{position:sticky;top:0;z-index:5;background:var(--bg);border-bottom:1px solid var(--line)}
+.top .wrap{display:grid;gap:8px;padding-top:12px}
+.brand{display:flex;justify-content:space-between;align-items:baseline;gap:12px;font-size:15px}
+.brand b{font-family:'Space Grotesk',Inter,sans-serif;font-size:19px}
+.steps{display:flex;gap:6px;overflow-x:auto;scrollbar-width:none;padding-bottom:10px}
+.steps a{flex:none;display:flex;align-items:center;gap:6px;min-height:44px;padding:0 15px;border-radius:999px;background:var(--panel);color:var(--ink);text-decoration:none;font-size:15px;font-weight:600;white-space:nowrap}
+.steps a.done::before{content:"✓";color:var(--blue);font-weight:700}
+.steps a[aria-current]{background:var(--ink);color:var(--bg)}
+.steps a[aria-current].done::before{color:inherit}
+.bar{height:3px;background:var(--line)}.bar i{display:block;height:3px;width:0;background:var(--blue);transition:width .3s}
+</style>
+<header class="top">
+<div class="wrap">
+<div class="brand"><b>OTAFIX → GDFU</b><span class="mute" id="pos">1 of 7</span></div>
+<nav class="steps" id="steps" aria-label="Guide screens">
+<a href="#overview">Overview</a>
+<a href="#before">Before you start</a>
+<a href="#step-1">1 · Flash the updater</a>
+<a href="#step-2">2 · Set up the updater</a>
+<a href="#step-3">3 · Swap the bootloader</a>
+<a href="#step-4">4 · Install ZephCore</a>
+<a href="#after">After the migration</a>
+</nav>
+</div>
+<div class="bar"><i id="bar"></i></div>
+</header>
+
+<style>
+.view{padding-block:32px 40px}
+.view>.wrap{display:grid;gap:30px}
+.head{display:grid;gap:14px}
+.eb{display:flex;flex-wrap:wrap;gap:8px;align-items:center;font-size:15px;color:var(--mute)}
+.place{display:inline-flex;align-items:center;gap:8px;padding:6px 14px 6px 10px;border-radius:999px;background:var(--panel);color:var(--ink);font-weight:600}
+.place.b{background:var(--bt);color:var(--blue)}
+.lead{font-size:clamp(19px,2.4vw,22px);line-height:1.45}
+.h{display:flex;align-items:center;gap:14px}
+.num{flex:none;width:40px;height:40px;border-radius:50%;display:grid;place-items:center;font:600 20px/1 'Space Grotesk',Inter,sans-serif;background:var(--ink);color:var(--bg)}
+.num.b{background:var(--blue)}
+.h .num{width:clamp(46px,7vw,60px);height:clamp(46px,7vw,60px);font-size:clamp(24px,3.6vw,30px)}
+.panel{background:var(--panel);border-radius:18px;padding:clamp(18px,3vw,28px);display:grid;gap:14px}
+.pn{display:flex;flex-wrap:wrap;gap:12px;border-top:1px solid var(--line);padding-top:24px}
+.btn{display:inline-flex;align-items:center;gap:8px;min-height:48px;padding:0 20px;border-radius:12px;border:1.5px solid var(--line);background:var(--bg);color:var(--ink);font-weight:600;text-decoration:none;cursor:pointer}
+.btn.pri{margin-left:auto;background:var(--blue);border-color:var(--blue);color:var(--bg)}
+ol.sub{list-style:none;margin:0;padding:0;display:grid;gap:20px;counter-reset:s}
+ol.sub>li{counter-increment:s;display:grid;grid-template-columns:34px minmax(0,1fr);column-gap:14px;row-gap:12px}
+ol.sub>li::before{content:counter(s,lower-alpha);width:32px;height:32px;border-radius:50%;border:1.5px solid var(--line);display:grid;place-items:center;font-size:15px;font-weight:600;color:var(--mute)}
+ol.sub>li>*{grid-column:2}
+ol.sub>li>:first-child{grid-row:1}
+.cmd{display:flex;flex-wrap:wrap;align-items:center;gap:10px}
+.cmd code{font-size:16px;padding:6px 10px}
+.copy{min-height:44px;padding:0 14px;border-radius:10px;border:1.5px solid var(--line);background:var(--bg);font-size:15px;font-weight:600;cursor:pointer}
+.ck{list-style:none;margin:0;padding:0;display:grid}
+.ck li{display:grid;grid-template-columns:30px minmax(0,1fr);gap:12px;padding:12px 0;border-bottom:1px solid var(--line)}
+.ck li:first-child{border-top:1px solid var(--line)}
+.ck input{width:22px;height:22px;margin:3px 0 0;accent-color:var(--blue)}
+.ck label{cursor:pointer}.ck label b{display:block}.ck label span{display:block;color:var(--mute);font-size:16px}
+.msg{font-weight:600;color:var(--mute)}.msg.ok{color:var(--blue)}
+footer{border-top:1px solid var(--line);padding-block:20px 36px;font-size:14px;color:var(--mute)}
+</style>
+<main>
+
+<style>
+.hero{background:var(--panel);border-radius:20px;padding:clamp(18px,4vw,36px);display:grid;gap:26px}
+.tag{font-size:15px;font-weight:700}.tag.b{color:var(--blue)}
+.chain{display:flex;align-items:flex-start;margin-top:10px}
+.dev{flex:none;display:flex;flex-direction:column;align-items:center;gap:6px;max-width:132px;font-size:13px;font-weight:600;line-height:1.25;text-align:center}
+.ic{display:flex;align-items:center;gap:4px;height:58px;padding:0 12px;border-radius:14px;background:var(--bg);border:1.5px solid var(--line)}
+.ic svg.i{width:30px;height:30px}.ic svg.bt{width:16px;height:16px;color:var(--mute)}
+.ic.b{border-color:var(--blue);color:var(--blue)}
+.lk{flex:1;display:flex;flex-direction:column;gap:8px;padding-top:27px;font-size:13px;line-height:1.3;text-align:center;color:var(--mute)}
+.lk i{height:3px;margin:0 8px;border-radius:2px;background:var(--mute)}
+.lk.s{flex:0 0 clamp(78px,14vw,120px)}
+.lk.lo{color:var(--blue)}
+.lk.lo i{background:repeating-linear-gradient(90deg,var(--blue) 0 12px,transparent 12px 20px);animation:flow 1s linear infinite}
+@keyframes flow{to{background-position:20px 0}}
+.sp{flex:1}
+.route{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr));gap:22px}
+.grp{font-size:15px;font-weight:700;padding-bottom:8px;border-bottom:2px solid var(--ink)}
+.grp.b{color:var(--blue);border-color:var(--blue)}
+.st{display:flex;gap:14px;align-items:center;margin-top:10px;padding:12px 16px;min-height:66px;border-radius:14px;background:var(--panel);color:var(--ink);text-decoration:none}
+.st:hover{background:var(--bt)}
+.st b{display:block}.st small{display:block;font-size:15px;color:var(--mute)}
+</style>
+<section class="view" data-v="overview">
+<div class="wrap">
+<div class="head">
+<p class="eb">MeshCore · nRF52 repeaters</p>
+<h1 tabindex="-1">OTAFIX → GDFU</h1>
+<p class="lead">Update your repeaters over <b>LoRa radio</b> instead of Bluetooth: from hundreds of metres to a few kilometres away, not a few metres.</p>
+<p class="mute sm">For RAK4631, RAK3401, Seeed Xiao nRF52840, SenseCAP Solar P1, Heltec T114 and ProMicro nRF52840 that you update today with the OTAFIX bootloader and the nRF DFU app.</p>
+<p class="sm">A visual version of <a href="https://github.com/recrof">recrof</a>’s <a href="https://gist.github.com/recrof/904cde4828ded3a4820c3bef645d00f5">GDFU Migration Guide</a>, for his <a href="https://github.com/recrof/GDFU_updater">GDFU Updater</a>.</p>
+</div>
+
+<div class="hero">
+<div>
+<p class="tag">Today · OTAFIX</p>
+<div class="chain">
+<div class="sp"></div>
+<div class="dev"><span class="ic"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><rect x="6.5" y="2" width="11" height="20" rx="2.5"/><path d="M10.5 18.5h3"/></svg></span><span>You, with a phone</span></div>
+<div class="lk s"><i></i><span>Bluetooth<br>a few metres</span></div>
+<div class="dev"><span class="ic"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 10v12M8.5 22h7"/><circle cx="12" cy="8" r="1.6"/><path d="M8.6 4.6a4.8 4.8 0 0 0 0 6.8M15.4 4.6a4.8 4.8 0 0 1 0 6.8M5.6 1.8a8.8 8.8 0 0 0 0 12.4M18.4 1.8a8.8 8.8 0 0 1 0 12.4"/></svg></span><span>Repeater</span></div>
+</div>
+</div>
+<div>
+<p class="tag b">After the migration · GDFU</p>
+<div class="chain">
+<div class="dev"><span class="ic b"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><rect x="6.5" y="2" width="11" height="20" rx="2.5"/><path d="M10.5 18.5h3"/></svg><svg class="i bt" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 7.5l10 9-5 4.5V3l5 4.5-10 9"/></svg><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="9" width="15" height="12" rx="2"/><path d="M14 9V2.5"/><path d="M7 13h7M7 16.5h4"/><path d="M17.5 4.5a3 3 0 0 1 0 4M20 2.5a6 6 0 0 1 0 8"/></svg></span><span>You: phone or computer + GDFU Updater</span></div>
+<div class="lk lo"><i></i><span><b>LoRa radio</b><br>hundreds of metres to a few km</span></div>
+<div class="dev"><span class="ic"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 10v12M8.5 22h7"/><circle cx="12" cy="8" r="1.6"/><path d="M8.6 4.6a4.8 4.8 0 0 0 0 6.8M15.4 4.6a4.8 4.8 0 0 1 0 6.8M5.6 1.8a8.8 8.8 0 0 0 0 12.4M18.4 1.8a8.8 8.8 0 0 1 0 12.4"/></svg></span><span>Repeater</span></div>
+</div>
+</div>
+<p class="mute sm">The GDFU Updater is a small LoRa board you control over Bluetooth. Illustration, not to scale.</p>
+</div>
+
+<h2>Your route</h2>
+<div class="route">
+<div>
+<p class="grp b">First, prepare and test the updater</p>
+<a class="st" href="#step-1"><span class="num b">1</span><span><b>Flash the updater</b><small>Computer, USB, once</small></span></a>
+<a class="st" href="#step-2"><span class="num b">2</span><span><b>Set the band, load two files</b><small>In the web client</small></span></a>
+</div>
+<div>
+<p class="grp">Then, migrate the repeater</p>
+<a class="st" href="#step-3"><span class="num">3</span><span><b>Swap the bootloader</b><small>Phone, Bluetooth: your last OTAFIX update</small></span></a>
+<a class="st" href="#step-4"><span class="num">4</span><span><b>Install ZephCore</b><small>Over LoRa, sent by the updater</small></span></a>
+</div>
+</div>
+
+<nav class="pn" aria-label="Previous and next"><a class="btn pri" href="#before">Start the guide →</a></nav>
+</div>
+</section>
+
+<style>
+.warn{background:var(--wt)}
+.warn h2{display:flex;align-items:center;gap:10px;color:var(--warn)}
+.warn h3{font:600 18px/1.35 Inter,sans-serif}
+.tw{overflow-x:auto}
+.tbl{width:100%;border-collapse:separate;border-spacing:0;border:1.5px solid var(--line);border-radius:14px;overflow:clip;font-size:16px}
+.tbl th,.tbl td{padding:10px 12px;text-align:left;vertical-align:middle;border-bottom:1px solid var(--line)}
+.tbl thead th{background:var(--panel);font-size:14px;color:var(--mute)}
+.tbl tbody tr:last-child>*{border-bottom:0}
+#boards tr{cursor:pointer}
+.tbl tbody tr.on>*{background:var(--bt)}
+.tbl label{display:flex;align-items:center;gap:10px;min-height:30px;font-weight:600;cursor:pointer}
+.tbl input{width:20px;height:20px;margin:0;flex:none;accent-color:var(--blue)}
+.seg{display:flex;flex-wrap:wrap;gap:8px}
+.seg button{min-height:48px;padding:6px 16px;border-radius:12px;border:1.5px solid var(--line);background:var(--bg);cursor:pointer;display:grid;text-align:left;font-weight:600}
+.seg button small{font-weight:400;font-size:14px;color:var(--mute)}
+.seg button[aria-pressed=true]{border-color:var(--blue);background:var(--bt)}
+.mine{padding:14px 16px;border-radius:12px;background:var(--bt)}
+</style>
+<section class="view" data-v="before" hidden>
+<div class="wrap">
+<div class="head">
+<p class="eb">Before you start</p>
+<h1 tabindex="-1">Before you start</h1>
+</div>
+
+<div class="panel warn">
+<h2><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3.5l9.5 16.5h-19z"/><path d="M12 10v4.5M12 17.5v.01"/></svg>Read this first</h2>
+<div><h3>No Bluetooth updates afterwards</h3><p>The GDFU bootloader has no Bluetooth update. After the migration you update the repeater only with a GDFU Updater, or over a USB cable.</p></div>
+<div><h3>Stock MeshCore 1.19.0 and older can’t enter GDFU</h3><p>On <code>start ota</code> it turns on Bluetooth instead. GDFU support comes in the next MeshCore release (it is already in the nightly builds). So this guide moves you to <b>ZephCore</b> (1.19.0 and newer), which switches into GDFU mode right after <code>start ota</code>. The guide also lists longer battery life, hardware CAD (channel activity detection) and stability improvements as ZephCore advantages.</p></div>
+<div><h3>Step 3 erases MeshCore</h3><p>Replacing the bootloader erases the application; the repeater then waits for firmware over GDFU. <b>Prepare and test the updater first</b> (steps 1 and 2). Without a working updater you’d have to go to the repeater with a USB cable.</p></div>
+</div>
+
+<div class="head">
+<h2>Your repeater</h2>
+<p class="mute">Pick it once: the next steps then show its file names.</p>
+</div>
+<div class="tw">
+<table class="tbl">
+<thead><tr><th scope="col" style="width:38%">Repeater</th><th scope="col" style="width:42%">Board name in the bootloader file</th><th scope="col" style="width:20%">MCtoZC</th></tr></thead>
+<tbody id="boards">
+<tr><th scope="row"><label><input type="radio" name="board" id="b-rak4631" value="rak4631" data-n="RAK4631" data-f="wiscore_rak4631_board" data-m="v6">RAK4631</label></th><td><code>wiscore_rak4631_board</code></td><td>v6</td></tr>
+<tr><th scope="row"><label><input type="radio" name="board" id="b-rak3401" value="rak3401" data-n="RAK3401" data-f="wiscore_rak3401" data-m="">RAK3401</label></th><td><code>wiscore_rak3401</code></td><td class="mute sm">match s140 in the file name</td></tr>
+<tr><th scope="row"><label><input type="radio" name="board" id="b-xiao" value="xiao" data-n="Seeed Xiao nRF52840" data-f="xiao_nrf52840_ble" data-m="v7">Seeed Xiao nRF52840</label></th><td><code>xiao_nrf52840_ble</code></td><td>v7</td></tr>
+<tr><th scope="row"><label><input type="radio" name="board" id="b-solar" value="solar" data-n="SenseCAP Solar P1" data-f="sensecap_solar_p1" data-m="v7">SenseCAP Solar P1</label></th><td><code>sensecap_solar_p1</code></td><td>v7</td></tr>
+<tr><th scope="row"><label><input type="radio" name="board" id="b-t114" value="t114" data-n="Heltec T114" data-f="heltec_t114" data-m="v6">Heltec T114</label></th><td><code>heltec_t114</code></td><td>v6</td></tr>
+<tr><th scope="row"><label><input type="radio" name="board" id="b-promicro" value="promicro" data-n="ProMicro nRF52840" data-f="promicro_nrf52840" data-m="v6">ProMicro nRF52840</label></th><td><code>promicro_nrf52840</code></td><td>v6</td></tr>
+</tbody>
+</table>
+</div>
+<p class="mute sm">MCtoZC v6 is for s140 6.x, v7 for s140 7.x. That column repeats the guide’s examples: the <b>s140 number in your bootloader’s file name always decides</b> (step 3 shows where to read it).</p>
+<div class="head">
+<p class="sm"><b>Band</b> of your repeater</p>
+<div class="seg" role="group" aria-label="Band">
+<button type="button" data-band="433" aria-pressed="false">433 MHz</button>
+<button type="button" data-band="868" aria-pressed="true">868 MHz<small>EU</small></button>
+<button type="button" data-band="915" aria-pressed="false">915 MHz</button>
+</div>
+</div>
+<p class="mine" data-show="board" hidden>Your <b data-b="name"></b> on <b data-b="band">868</b> MHz: the bootloader file name contains <code data-b="file"></code>. MCtoZC: <b data-b="mc"></b>.</p>
+
+<h2>What you need</h2>
+<ul class="ck">
+<li><input type="checkbox" id="need-1"><label for="need-1"><b>A repeater with OTAFIX 2.1 or newer</b><span>Check remotely: log in with the MeshCore app and send <code>get bootloader.ver</code> in the Command Line tab. The reply should contain OTAFIX and its version.</span></label></li>
+<li><input type="checkbox" id="need-2"><label for="need-2"><b>The nRF DFU app on your phone</b><span>The same one you used for OTA updates so far.</span></label></li>
+<li><input type="checkbox" id="need-3"><label for="need-3"><b>A board for the GDFU Updater</b><span>For example Seeed Wio Tracker L1, RAK4631, Seeed Xiao nRF52840 + Wio-SX1262, Xiao ESP32S3 + Wio-SX1262, Heltec V3, Heltec V4, Heltec T096, Heltec Wireless Stick Lite V3. Full list in the README (link below).</span></label></li>
+<li><input type="checkbox" id="need-4"><label for="need-4"><b>A computer with Chrome, Edge or Brave</b><span>The first firmware install on the updater goes over USB (Web Serial). Brave needs its Web Bluetooth flag on (see below).</span></label></li>
+<li><input type="checkbox" id="need-5"><label for="need-5"><b>A browser with Web Bluetooth</b><span>To manage the updater over Bluetooth: see the table below. <span class="red" style="display:inline">Firefox and Safari won’t work</span>; on iPhone or iPad, use Bluefy.</span></label></li>
+</ul>
+<p class="sm">Updater boards: <a href="https://github.com/recrof/GDFU_updater#updater-boards">GDFU_updater README</a></p>
+
+<h2>Browsers that work</h2>
+<div class="tw">
+<table class="tbl">
+<thead><tr><th scope="col" style="width:31%">Browser</th><th scope="col" style="width:23%">USB install (step 1)</th><th scope="col" style="width:24%">Bluetooth (steps 2–4, updates)</th><th scope="col" style="width:22%">Tested by</th></tr></thead>
+<tbody>
+<tr><th scope="row">Chrome or Edge, computer</th><td>Yes</td><td>Yes</td><td class="mute sm">Original guide</td></tr>
+<tr><th scope="row">Chrome, Android</th><td class="mute">—</td><td>Yes</td><td class="mute sm">Original guide</td></tr>
+<tr><th scope="row">Brave, macOS<br><span class="mute sm">Web Bluetooth flag on</span></th><td>Yes</td><td>Yes</td><td class="mute sm">Community</td></tr>
+<tr><th scope="row">Bluefy, iPhone / iPad</th><td class="mute sm">Needs a computer</td><td>Yes, incl. a full repeater flash</td><td class="mute sm">Community</td></tr>
+<tr><th scope="row">Firefox, Safari</th><td class="mute">—</td><td class="red">No Web Bluetooth</td><td class="mute sm">Original guide</td></tr>
+</tbody>
+</table>
+</div>
+<p class="mute sm">— means the guide doesn’t cover it and it hasn’t been tested. Brave and Bluefy are community-tested additions, not part of the original guide.</p>
+<div class="cards">
+<div class="panel">
+<h3 style="font:600 19px/1.35 Inter,sans-serif">Brave: turn on Web Bluetooth</h3>
+<ol class="sub">
+<li><p>Paste this into Brave’s address bar:</p><div class="cmd"><code>brave://flags/#brave-web-bluetooth-api</code><button class="copy" type="button" data-c="brave://flags/#brave-web-bluetooth-api">Copy</button></div></li>
+<li><p>Set the highlighted flag, <b>Web Bluetooth API</b>, to Enabled.</p></li>
+<li><p>Press <span class="ui">Relaunch</span>.</p></li>
+</ol>
+<p class="mute sm">Tested on macOS for the USB install and every Bluetooth step.</p>
+</div>
+<div class="panel">
+<h3 style="font:600 19px/1.35 Inter,sans-serif">iPhone or iPad: Bluefy</h3>
+<p>Install <a href="https://apps.apple.com/app/id1492822055">Bluefy – Web BLE Browser</a> (free, App Store) and open <a href="https://recrof.github.io/GDFU_updater/">recrof.github.io/GDFU_updater</a> in it.</p>
+<p class="mute sm">Tested for every Bluetooth step, including a full repeater flash. Step 1 (USB) still needs a computer.</p>
+</div>
+</div>
+
+<nav class="pn" aria-label="Previous and next"><a class="btn" href="#overview">← Overview</a><a class="btn pri" href="#step-1">Next: flash the updater →</a></nav>
+</div>
+</section>
+
+<section class="view" data-v="step-1" hidden>
+<div class="wrap">
+<div class="head">
+<p class="eb"><span class="place"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="12" rx="1.5"/><path d="M1.5 20h21"/></svg>At home · computer with Chrome, Edge or Brave</span>Once</p>
+<h1 class="h" tabindex="-1"><span class="num b">1</span>Flash the updater</h1>
+</div>
+<ol class="sub">
+<li><p>Open <a href="https://recrof.github.io/GDFU_updater/">recrof.github.io/GDFU_updater</a> in Chrome, Edge or Brave (Brave with its Web Bluetooth flag on: see <a href="#before">Before you start</a>). Nothing to install; if you like, add it as an app (PWA) and it works offline too.</p></li>
+<li><p>Connect the updater board over USB.</p></li>
+<li><p>Press <span class="ui">Update updater</span>, pick your board and the serial port, then <span class="ui">Flash newest</span>. The client downloads the latest release, checks it, writes it and restarts the board.</p></li>
+</ol>
+<p class="panel">A failed update is not a problem: you can repeat it at any time. Still stuck? See <a href="#troubleshooting">Troubleshooting</a>.</p>
+<nav class="pn" aria-label="Previous and next"><a class="btn" href="#before">← Before you start</a><a class="btn pri" href="#step-2" data-done>Done, next: set it up →</a></nav>
+</div>
+</section>
+
+<style>
+.bands{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,150px),1fr));gap:10px}
+.bands button{min-height:84px;padding:14px 16px;align-content:start;gap:4px}
+.bands button b{font:600 22px/1.1 'Space Grotesk',Inter,sans-serif}
+.file{border:1.5px solid var(--line);border-radius:16px;padding:18px;display:grid;gap:10px}
+.file h3{display:flex;align-items:center;gap:10px;font:600 19px/1.3 Inter,sans-serif}
+.file h3 svg{color:var(--blue)}
+.mc{display:flex;flex-wrap:wrap;align-items:center;gap:6px 12px;padding:8px 10px;border-radius:10px;font-size:16px}
+.mc b{width:84px}
+.mc.yours{background:var(--bt);outline:1.5px solid var(--blue)}
+.mc.yours::after{content:"Your board";font-size:14px;font-weight:700;color:var(--blue)}
+</style>
+<section class="view" data-v="step-2" hidden>
+<div class="wrap">
+<div class="head">
+<p class="eb"><span class="place"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="12" rx="1.5"/><path d="M1.5 20h21"/></svg>At home · web client</span></p>
+<h1 class="h" tabindex="-1"><span class="num b">2</span>Set up the updater</h1>
+</div>
+<ol class="sub">
+<li><p>In the web client press <span class="ui">Connect</span> and pick the updater. It shows up as, for example, <code>Wio Tracker L1 Updater</code>.</p></li>
+<li><p><b>Set the band</b> in <span class="ui">Config</span>. It must match the band of the repeater’s bootloader (step 3).</p>
+<div class="seg bands" role="group" aria-label="Band">
+<button type="button" data-band="433" aria-pressed="false"><b>433 MHz</b><small>set <code>gdfu_profile</code> = 1</small></button>
+<button type="button" data-band="868" aria-pressed="true"><b>868 MHz</b><small>EU · nothing to change</small></button>
+<button type="button" data-band="915" aria-pressed="false"><b>915 MHz</b><small>set <code>gdfu_profile</code> = 3</small></button>
+</div></li>
+<li><p>Press <span class="ui">Upload</span> and upload <b>two .zip files</b> for your repeater:</p>
+<div class="file">
+<h3><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 2.5h8.5L19 7v14.5H6z"/><path d="M14 2.5V7h5"/></svg>File A · MCtoZC</h3>
+<a href="https://github.com/recrof/MCtoZC/releases">github.com/recrof/MCtoZC/releases</a>
+<p class="mute sm">Two versions: pick the one that matches <b>s140</b> in your board’s GDFU bootloader file name.</p>
+<div class="mc" data-m="v6"><b>s140 6.x</b><code>MeshCore_to_ZephCore_SoftDevice_v6.zip</code></div>
+<div class="mc" data-m="v7"><b>s140 7.x</b><code>MeshCore_to_ZephCore_SoftDevice_v7.zip</code></div>
+</div>
+<div class="file">
+<h3><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 2.5h8.5L19 7v14.5H6z"/><path d="M14 2.5V7h5"/></svg>File B · ZephCore repeater</h3>
+<a href="https://zephcore.meshcore.dev/">zephcore.meshcore.dev</a>
+</div>
+<p class="red sm">Upload the .zip: the updater does not accept .uf2 files.</p></li>
+</ol>
+<div class="panel" style="background:var(--bt)">
+<h2>Before you touch the repeater</h2>
+<ul class="ck">
+<li><input type="checkbox" id="gate-1"><label for="gate-1"><b>The updater connects in the web client</b></label></li>
+<li><input type="checkbox" id="gate-2"><label for="gate-2"><b>The band matches your repeater’s</b></label></li>
+<li><input type="checkbox" id="gate-3"><label for="gate-3"><b>Both .zip files are uploaded</b></label></li>
+</ul>
+<p class="msg" id="gate-msg" aria-live="polite">Tick all three, then go on to step 3. The repeater receives these files in step 4.</p>
+</div>
+<nav class="pn" aria-label="Previous and next"><a class="btn" href="#step-1">← Step 1</a><a class="btn pri" href="#step-3" data-done>Done, next: swap the bootloader →</a></nav>
+</div>
+</section>
+
+<style>
+.anat{display:flex;flex-wrap:wrap;row-gap:14px;font:500 clamp(14px,2.3vw,18px)/1.3 'JetBrains Mono',ui-monospace,monospace}
+.anat span{display:flex;flex-direction:column;align-items:center;gap:6px}
+.anat b{font-weight:500}
+.anat i{align-self:stretch;height:3px;border-radius:2px;background:var(--line)}
+.anat em{font:700 13px/1 Inter,sans-serif;font-style:normal;color:var(--mute)}
+.k1 i{background:var(--blue)}.k1 em{color:var(--blue)}.k3 i{background:var(--ink)}.k3 em{color:var(--ink)}.k4 i{background:var(--warn)}.k4 em{color:var(--warn)}
+.leg{display:grid;grid-template-columns:auto minmax(0,1fr);gap:6px 16px;margin:0;font-size:16px}
+.leg dt{font-weight:700}.leg dd{margin:0}
+.quiet{display:flex;gap:16px;align-items:flex-start;border:1.5px dashed var(--line);border-radius:18px;padding:clamp(18px,3vw,26px)}
+.quiet svg.i{width:40px;height:40px;color:var(--mute)}
+</style>
+<section class="view" data-v="step-3" hidden>
+<div class="wrap">
+<div class="head">
+<p class="eb"><span class="place"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><rect x="6.5" y="2" width="11" height="20" rx="2.5"/><path d="M10.5 18.5h3"/></svg>Next to the repeater · phone · Bluetooth</span></p>
+<h1 class="h" tabindex="-1"><span class="num">3</span>Swap the bootloader</h1>
+<p class="lead mute">Your last Bluetooth (OTAFIX) update.</p>
+</div>
+<ol class="sub">
+<li><p>From the <a href="https://github.com/recrof/gdfu-bootloader/releases/tag/v2026.12.3-22dBm">gdfu-bootloader releases</a> download the .zip for <b>your board</b> and <b>your band</b>. How to read the file name:</p>
+<div class="panel">
+<div class="anat" aria-label="Example file name: sensecap_solar_p1_repeater-version-22dBm_868_s140_7.3.0.zip">
+<span class="k1"><b>sensecap_solar_p1</b><i></i><em>board</em></span>
+<span><b class="mute">_repeater-&lt;version&gt;-22dBm</b><i></i><em>release</em></span>
+<span class="k3"><b>_868</b><i></i><em>band</em></span>
+<span class="k4"><b>_s140_7.3.0</b><i></i><em>SoftDevice</em></span>
+<span><b class="mute">.zip</b></span>
+</div>
+<dl class="leg">
+<dt style="color:var(--blue)">board</dt><dd>must match exactly (see Your repeater)</dd>
+<dt>band</dt><dd>433, 868 or 915: the same band you set on the updater</dd>
+<dt style="color:var(--warn)">SoftDevice</dt><dd>depends on the board: s140 6.x → MCtoZC v6, s140 7.x → MCtoZC v7</dd>
+</dl>
+<p class="mute sm">Example from the guide: SenseCAP Solar P1 on 868 MHz.</p>
+</div>
+<p class="mine" data-show="board" hidden>For your <b data-b="name"></b> on <b data-b="band">868</b> MHz, look for <code data-b="file"></code> and <code data-b="band">868</code> in the file name.</p>
+<p class="mute sm" data-show="noboard">Pick your repeater under <a href="#before">Before you start</a> to see what to look for.</p></li>
+<li><p>In the <b>MeshCore app</b>, log in to the repeater, send this in the Command Line tab and wait for <b>OK</b> (repeat if needed):</p>
+<div class="cmd"><code>start ota</code><button class="copy" type="button" data-c="start ota">Copy</button></div></li>
+<li><p>In the <b>nRF DFU app</b>, under <span class="ui">File</span> choose the bootloader .zip, select the device <code>XXXXX_OTA</code> and press <span class="ui">Upload</span>.</p></li>
+<li><p>Wait until it finishes. SoftDevice and bootloader are both written, so it takes longer than a normal update. <span class="red">Don’t power off the repeater meanwhile.</span></p></li>
+</ol>
+<div class="quiet">
+<svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 10v12M8.5 22h7"/><circle cx="12" cy="8" r="1.6"/><path d="M8.6 4.6a4.8 4.8 0 0 0 0 6.8M15.4 4.6a4.8 4.8 0 0 1 0 6.8"/></svg>
+<div><h3 style="font:600 19px/1.35 Inter,sans-serif">Afterwards the repeater goes quiet. That’s expected.</h3><p class="mute">MeshCore is erased. The repeater stays in the GDFU bootloader, waiting for firmware over the radio. It won’t show up on the mesh until step 4.</p></div>
+</div>
+<nav class="pn" aria-label="Previous and next"><a class="btn" href="#step-2">← Step 2</a><a class="btn pri" href="#step-4" data-done>Done, next: install ZephCore →</a></nav>
+</div>
+</section>
+
+<style>
+.scan{display:flex;align-items:center;gap:12px;padding:14px 16px;border:1.5px solid var(--blue);background:var(--bt);border-radius:14px;font:500 clamp(14px,2.3vw,18px)/1.4 'JetBrains Mono',ui-monospace,monospace}
+.scan span{flex:1;overflow-wrap:anywhere}.scan svg{flex:none;color:var(--blue)}
+.flow{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,180px),1fr));gap:10px}
+.flow li{background:var(--panel);border-radius:14px;padding:16px;display:grid;gap:4px;align-content:start}
+.flow small{font-size:14px;font-weight:700;color:var(--mute)}
+.flow span{color:var(--mute);font-size:16px}
+.flow li.res{background:var(--blue);color:var(--bg)}.flow li.res small{color:inherit}
+</style>
+<section class="view" data-v="step-4" hidden>
+<div class="wrap">
+<div class="head">
+<p class="eb"><span class="place b"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12h3.5l2.5-6 4 12 3-9 2 3H22"/></svg>In radio range · updater + web client</span></p>
+<h1 class="h" tabindex="-1"><span class="num">4</span>Install ZephCore</h1>
+<p class="lead mute">Over LoRa radio, sent by the updater.</p>
+</div>
+<ol class="sub">
+<li><p>Power the updater within range of the repeater. The first time, a few metres away is fine.</p></li>
+<li><p>In the web client press <span class="ui">Scan</span>. The repeater shows up like this, with its signal strength:</p>
+<div class="scan"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 10v12M8.5 22h7"/><circle cx="12" cy="8" r="1.6"/><path d="M8.6 4.6a4.8 4.8 0 0 0 0 6.8M15.4 4.6a4.8 4.8 0 0 1 0 6.8"/></svg><span>GDFU <span data-b="scan">wiscore_rak4631_board</span> 1A2B3C4D</span><svg width="28" height="22" viewBox="0 0 30 24" aria-hidden="true"><rect x="1" y="16" width="5" height="7" rx="1" fill="currentColor"/><rect x="9" y="11" width="5" height="12" rx="1" fill="currentColor"/><rect x="17" y="6" width="5" height="17" rx="1" fill="currentColor"/><rect x="25" y="1" width="4" height="22" rx="1" fill="currentColor" opacity=".3"/></svg></div>
+<p class="mute sm">Pattern: <code>GDFU &lt;board&gt; &lt;ID&gt;</code>. 1A2B3C4D is the guide’s example ID. Nothing shows up? See <a href="#troubleshooting">Troubleshooting</a>.</p></li>
+<li><p>Flash <b>two files, in this order</b>:</p>
+<ol class="flow">
+<li><small>First</small><b>MCtoZC</b><span>Pick the repeater and the MCtoZC file, start the flash.</span></li>
+<li><small>Then</small><b>ZephCore repeater</b><span>The same way: the repeater waits in GDFU mode again.</span></li>
+<li class="res"><small>Result</small><b>Restarts into ZephCore</b></li>
+</ol>
+<p class="mute sm">About 1–2 minutes per file. The banner shows the progress.</p></li>
+</ol>
+<div class="panel" style="background:var(--bt)">
+<h2>Check that it worked</h2>
+<ul class="ck">
+<li><input type="checkbox" id="ok-1"><label for="ok-1"><b>It shows up on the mesh</b></label></li>
+<li><input type="checkbox" id="ok-2"><label for="ok-2"><b>You can log in to it</b></label></li>
+<li><input type="checkbox" id="ok-3"><label for="ok-3"><b>The bootloader reports GDFU</b><span>Send <code>get bootloader.ver</code> in Command Line: the reply should start with <code>gdfu-</code> and the version.</span></label></li>
+</ul>
+<div class="cmd"><code>get bootloader.ver</code><button class="copy" type="button" data-c="get bootloader.ver">Copy</button></div>
+<p class="msg" id="ok-msg" aria-live="polite">Tick each check as it passes.</p>
+</div>
+<nav class="pn" aria-label="Previous and next"><a class="btn" href="#step-3">← Step 3</a><a class="btn pri" href="#after" data-done>Done, next: later updates →</a></nav>
+</div>
+</section>
+
+<style>
+.loop{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,220px),1fr));gap:10px}
+.loop li,.card{background:var(--panel);border-radius:16px;padding:18px;display:grid;gap:8px;align-content:start}
+.loop .num{width:36px;height:36px;font-size:18px;color:var(--bg)}
+.loop span,.card span{color:var(--mute);font-size:16px}
+.cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,230px),1fr));gap:10px}
+.card svg.i{width:30px;height:30px;color:var(--blue)}
+.note{display:flex;gap:12px;align-items:flex-start;padding:14px 16px;border:1.5px solid var(--line);border-radius:14px}
+.note svg{color:var(--blue);margin-top:2px}
+.ts>div{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,2fr);gap:6px 20px;padding:16px 0;border-top:1px solid var(--line)}
+.ts>div:last-child{border-bottom:1px solid var(--line)}
+.ts>div>div{display:grid;gap:8px}
+@media (max-width:600px){.ts>div{grid-template-columns:minmax(0,1fr)}}
+</style>
+<section class="view" data-v="after" hidden>
+<div class="wrap">
+<div class="head">
+<p class="eb">After the migration</p>
+<h1 tabindex="-1">Every update from now on</h1>
+</div>
+<ol class="loop">
+<li><span class="num b">1</span><b>Upload the new ZephCore .zip to the updater</b><span>Web client, <span class="ui">Upload</span></span></li>
+<li><span class="num b">2</span><b>Send <code>start ota</code> to the repeater</b><span>MeshCore app, Command Line. ZephCore switches to GDFU mode.</span></li>
+<li><span class="num b">3</span><b>Get in radio range and flash</b><span>Web client, <span class="ui">Flash</span> / <span class="ui">Scan</span></span></li>
+</ol>
+<div class="cmd"><code>start ota</code><button class="copy" type="button" data-c="start ota">Copy</button></div>
+<p class="note"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3.5 2"/></svg><span><b>10-minute window.</b> If you don’t start flashing within 10 minutes, the repeater returns to ZephCore by itself.</span></p>
+
+<h2>No phone? Two options</h2>
+<div class="cards">
+<div class="card"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2"/><rect x="6" y="8" width="12" height="6" rx="1"/><path d="M9 16.5h6"/></svg><b>Updater with a display</b><span>Wio Tracker L1, Heltec V3 / V4, Heltec T096: pick the repeater on the board, then the file, confirm and watch the progress on the display.</span><p class="sm">Heltec: <b>short press</b> = next, <b>long press</b> = confirm.</p></div>
+<div class="card"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 11a8 8 0 0 0-14.5-4.5L3 9"/><path d="M3 4v5h5"/><path d="M4 13a8 8 0 0 0 14.5 4.5L21 15"/><path d="M21 20v-5h-5"/></svg><b>Automatically</b><span>In <span class="ui">Config</span> set <code>auto_flash=1</code> and <code>ble_firmware_mapping</code>. The updater then waits for the target as soon as it powers up, and flashes it.</span></div>
+</div>
+
+<h2 id="troubleshooting" tabindex="-1">Troubleshooting</h2>
+<div class="ts">
+<div><b>“no target found”</b><p>Wrong band (<code>gdfu_profile</code>), target out of range, signal below <code>min_rssi</code>, or <code>ble_firmware_mapping</code> has no rule for the target’s name. <span class="mute"><span class="ui">Scan</span> tells these cases apart.</span></p></div>
+<div><b>Installing the updater firmware (step 1) fails</b><div><p><b>nRF52 boards</b> (Wio Tracker L1, RAK4631, Xiao nRF52840): double-press RESET and copy <code>merged.uf2</code> from the <a href="https://github.com/recrof/GDFU_updater/releases">latest release</a> to the USB drive that appears.</p><p><b>ESP32-S3 boards</b> (Xiao ESP32S3, Heltec): hold BOOT (Heltec: PRG), press RESET, release BOOT and try again.</p></div></div>
+<div><b>Logs</b><p><span class="ui">Log</span> in the client reads the updater’s logs; <span class="ui">Watch log</span> shows them live.</p></div>
+<div><b>Going back to OTAFIX</b><p>Over USB (double-press RESET, copy the OTAFIX .uf2), or over GDFU by flashing the OTAFIX bootloader. <span class="red">The repeater then loses radio (GFSK) updates.</span></p></div>
+</div>
+
+<h2>Longer range</h2>
+<div class="cards">
+<div class="card"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M13 2L5 13h6l-1 9 8-11h-6z"/></svg><b>Higher transmit power</b><span>Raise <code>gdfu_tx_power</code> in Config (10–22 dBm, default 10). The repeater is told to transmit at the same power. Stay within the limits allowed for your band.</span></div>
+<div class="card"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12h18M7 6v12M11 7.5v9M15 9v6M19 10.5v3"/></svg><b>Directional antenna</b><span>Connect a yagi or another high-gain antenna to the updater and point it at the repeater.</span></div>
+<div class="card"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><rect x="6" y="6" width="12" height="12" rx="2"/><path d="M9 2v4M15 2v4M9 18v4M15 18v4M2 9h4M2 15h4M18 9h4M18 15h4"/></svg><b>Amplifier and LNA</b><span>Boards with an RF front end (e.g. Heltec V4, Heltec T096) transmit stronger and hear the repeater’s weak replies better.</span></div>
+</div>
+<p>Full description of the updater: <a href="https://github.com/recrof/GDFU_updater#readme">GDFU_updater README</a></p>
+
+<nav class="pn" aria-label="Previous and next"><a class="btn" href="#step-4">← Step 4</a><button class="btn" type="button" id="reset">Clear my ticks</button><a class="btn pri" href="#overview">Back to overview</a></nav>
+</div>
+</section>
+
+</main>
+
+<footer>
+<div class="wrap" style="display:grid;gap:8px">
+<p>All credit for the migration procedure, the GDFU Updater firmware and its web client goes to <a href="https://github.com/recrof">recrof</a>. This page is a visual version of his <a href="https://gist.github.com/recrof/904cde4828ded3a4820c3bef645d00f5">GDFU Migration Guide</a>. Related projects: <a href="https://github.com/recrof/GDFU_updater">GDFU_updater</a>, <a href="https://github.com/recrof/MCtoZC">MCtoZC</a>, <a href="https://github.com/recrof/gdfu-bootloader">gdfu-bootloader</a>.</p>
+<p>The Brave and Bluefy notes are community-tested additions. Your repeater, band and ticks are kept only in this browser.</p>
+</div>
+</footer>
+
+<script>
+{
+const V=['overview','before','step-1','step-2','step-3','step-4','after'];
+const KEY='gdfu-guide-v1';
+const $=s=>document.querySelector(s);
+const $$=s=>[...document.querySelectorAll(s)];
+const boards={};
+$$('input[name=board]').forEach(i=>{boards[i.value]={n:i.dataset.n,f:i.dataset.f,m:i.dataset.m}});
+const blank=()=>({board:'',band:'868',checks:{},done:{}});
+let S=blank();
+let cur='overview';
+
+const store={
+  get(){try{return JSON.parse(localStorage.getItem(KEY)||'null')}catch(e){return null}},
+  set(){try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){}}
+};
+const clean=x=>{
+  const s=blank();
+  if(!x||typeof x!=='object')return s;
+  if(typeof x.board==='string'&&boards[x.board])s.board=x.board;
+  if(['433','868','915'].includes(x.band))s.band=x.band;
+  if(x.checks&&typeof x.checks==='object')for(const k in x.checks)s.checks[k]=!!x.checks[k];
+  if(x.done&&typeof x.done==='object')for(const k in x.done)if(V.includes(k))s.done[k]=!!x.done[k];
+  return s;
+};
+const save=()=>store.set();
+
+function render(){
+  const b=boards[S.board];
+  $$('input[name=board]').forEach(i=>{i.checked=i.value===S.board;i.closest('tr').classList.toggle('on',i.checked)});
+  $$('[data-band]').forEach(x=>x.setAttribute('aria-pressed',String(x.dataset.band===S.band)));
+  $$('[data-show=board]').forEach(e=>{e.hidden=!b});
+  $$('[data-show=noboard]').forEach(e=>{e.hidden=!!b});
+  const val={
+    name:b?b.n:'',
+    file:b?b.f:'',
+    band:S.band,
+    scan:b?b.f:'wiscore_rak4631_board',
+    mc:b?(b.m?b.m+' (the guide’s example; the s140 number in the file name decides)':'not given in the guide, so match the s140 number in the file name'):''
+  };
+  $$('[data-b]').forEach(e=>{e.textContent=val[e.dataset.b]});
+  $$('.mc').forEach(e=>e.classList.toggle('yours',!!(b&&b.m&&b.m===e.dataset.m)));
+  $$('.ck input').forEach(c=>{c.checked=!!S.checks[c.id]});
+  const all=ids=>ids.every(id=>S.checks[id]);
+  const g=$('#gate-msg'),gOk=all(['gate-1','gate-2','gate-3']);
+  g.textContent=gOk?'All set. Go on to step 3; the repeater receives these files in step 4.':'Tick all three, then go on to step 3. The repeater receives these files in step 4.';
+  g.classList.toggle('ok',gOk);
+  const o=$('#ok-msg'),oOk=all(['ok-1','ok-2','ok-3']);
+  o.textContent=oOk?'Migration complete. Next: how every later update works.':'Tick each check as it passes.';
+  o.classList.toggle('ok',oOk);
+  $$('#steps a').forEach(a=>a.classList.toggle('done',!!S.done[a.hash.slice(1)]));
+}
+
+function show(h,moved){
+  let id=h,target=null;
+  if(!V.includes(id)){
+    const el=id?document.getElementById(id):null;
+    const sec=el?el.closest('.view'):null;
+    if(sec){id=sec.dataset.v;target=el}else id='overview';
+  }
+  cur=id;
+  $$('.view').forEach(s=>{s.hidden=s.dataset.v!==id});
+  $$('#steps a').forEach(a=>{if(a.hash.slice(1)===id)a.setAttribute('aria-current','step');else a.removeAttribute('aria-current')});
+  const i=V.indexOf(id);
+  $('#pos').textContent=(i+1)+' of '+V.length;
+  $('#bar').style.width=(i/(V.length-1)*100)+'%';
+  const pill=$('#steps a[aria-current]');
+  if(pill)pill.scrollIntoView({block:'nearest',inline:'center'});
+  if(target){target.scrollIntoView();if(moved)target.focus({preventScroll:true})}
+  else{window.scrollTo(0,0);if(moved){const t=$('.view:not([hidden]) h1');if(t)t.focus({preventScroll:true})}}
+}
+
+$$('input[name=board]').forEach(i=>i.addEventListener('change',()=>{if(i.checked){S.board=i.value;save();render()}}));
+$$('#boards tr').forEach(tr=>tr.addEventListener('click',e=>{
+  if(e.target.closest('label,input'))return;
+  const i=tr.querySelector('input');
+  i.checked=true;i.dispatchEvent(new Event('change',{bubbles:true}));
+}));
+$$('[data-band]').forEach(x=>x.addEventListener('click',()=>{S.band=x.dataset.band;save();render()}));
+$$('.ck input').forEach(c=>c.addEventListener('change',()=>{S.checks[c.id]=c.checked;save();render()}));
+$$('[data-done]').forEach(a=>a.addEventListener('click',()=>{S.done[cur]=true;save();render()}));
+$$('.copy').forEach(btn=>btn.addEventListener('click',()=>{
+  const t=btn.dataset.c;
+  const flash=m=>{btn.textContent=m;setTimeout(()=>{btn.textContent='Copy'},1800)};
+  const fallback=()=>{
+    const code=btn.previousElementSibling;
+    try{const r=document.createRange();r.selectNodeContents(code);const sel=getSelection();sel.removeAllRanges();sel.addRange(r)}catch(e){}
+    flash('Selected: copy it');
+  };
+  try{navigator.clipboard.writeText(t).then(()=>flash('Copied'),fallback)}catch(e){fallback()}
+}));
+$('#reset').addEventListener('click',()=>{
+  const keep={board:S.board,band:S.band};
+  S=blank();S.board=keep.board;S.band=keep.band;
+  save();render();
+  $('#reset').textContent='Ticks cleared';
+  setTimeout(()=>{$('#reset').textContent='Clear my ticks'},1800);
+});
+addEventListener('hashchange',()=>show(location.hash.slice(1),true));
+addEventListener('keydown',e=>{
+  if(e.altKey||e.ctrlKey||e.metaKey||e.shiftKey)return;
+  if(e.target.closest&&e.target.closest('input,select,textarea'))return;
+  const i=V.indexOf(cur);
+  if(e.key==='ArrowRight'&&i<V.length-1)location.hash=V[i+1];
+  if(e.key==='ArrowLeft'&&i>0)location.hash=V[i-1];
+});
+
+function start(d){
+  S=clean((d&&d.S)||store.get());
+  render();
+  show(location.hash.slice(1),false);
+}
+const hot=window.claude&&window.claude.hot;
+if(hot&&hot.snapshot)hot.snapshot(()=>({S}));
+if(hot&&hot.ready)hot.ready(start);else start(hot&&hot.data?hot.data:{});
+}
+</script>
+</body>
+</html>
