@@ -1,0 +1,237 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex">
+<meta name="referrer" content="no-referrer">
+<!-- No network access and no form submission: nothing typed here can leave the page. -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; form-action 'none'; base-uri 'none'">
+<title>GDFU key test</title>
+<style>
+:root{color-scheme:light dark;--bg:#f6f5f1;--card:#fff;--ink:#1d2321;--soft:#5b6662;--line:#d8dbd5;--act:#0b6b5d;--on:#fff;--ok:#0a6b3d;--bad:#a8321f}
+@media(prefers-color-scheme:dark){:root{--bg:#121615;--card:#1b211f;--ink:#e8ece9;--soft:#a3aeaa;--line:#36403c;--act:#5fc9b5;--on:#0d1513;--ok:#6fd39c;--bad:#ff9a87}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 system-ui,sans-serif}
+main{max-width:36rem;margin:0 auto;padding:20px 16px 48px}
+h1{font-size:1.5rem;margin:0 0 6px}h2{font-size:1.15rem;margin:0 0 4px}
+p{margin:0 0 12px}.soft{color:var(--soft)}
+section{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:16px;margin:16px 0}
+label{display:block;font-weight:600;margin:12px 0 4px}
+input{width:100%;font:16px ui-monospace,monospace;padding:11px;border:1px solid var(--soft);border-radius:7px;background:var(--bg);color:var(--ink)}
+button{font:600 16px system-ui,sans-serif;padding:12px 16px;min-height:46px;margin:12px 8px 0 0;border:1px solid var(--act);border-radius:7px;background:var(--act);color:var(--on);cursor:pointer}
+button.alt{background:none;color:var(--act)}
+button:focus-visible,input:focus-visible{outline:3px solid var(--act);outline-offset:2px}
+output{display:block;margin-top:12px;white-space:pre-wrap;overflow-wrap:anywhere}
+.ok{color:var(--ok);font-weight:600}.bad{color:var(--bad);font-weight:600}
+pre{white-space:pre-wrap;overflow-wrap:anywhere;font:13px/1.45 ui-monospace,monospace;margin:0}
+[hidden]{display:none!important}
+</style>
+</head>
+<body>
+<main>
+<h1>GDFU key test</h1>
+<p>Can your password manager keep node keys, so that the app doesn't have to? This page uses test keys only.</p>
+<p class="bad">Don't put a real node key in here.</p>
+<p id="env" class="bad" hidden></p>
+
+<section>
+<h2>A. Password entry</h2>
+<p class="soft">One entry per node: user name = node ID, password = key.</p>
+
+<form id="save" method="post" autocomplete="on">
+  <label for="u1">Node ID</label>
+  <input id="u1" name="username" autocomplete="username" value="01020304" maxlength="8" pattern="[0-9A-Fa-f]{8}" title="8 hex digits" autocapitalize="characters" spellcheck="false" required>
+  <label for="p1">New test key</label>
+  <input id="p1" name="password" type="password" autocomplete="new-password" minlength="32" maxlength="32" required>
+  <button type="button" class="alt" id="gen">1. Create test key</button>
+  <button type="submit">2. Save</button>
+</form>
+
+<div id="manual" hidden>
+  <p style="margin-top:12px"><b>Was the entry offered for saving?</b> On phones, often not. Then add it by hand: open your password manager, create a login and paste these three values.</p>
+  <button type="button" class="alt" id="cpId">Copy node ID</button>
+  <button type="button" class="alt" id="cpKey">Copy key</button>
+  <button type="button" class="alt" id="cpUrl">Copy website</button><br>
+  <button type="button" id="saved">It's saved, continue</button>
+</div>
+
+<form id="fill" method="post" autocomplete="on" hidden>
+  <label for="u2">Node ID</label>
+  <input id="u2" name="username" autocomplete="username" maxlength="8" autocapitalize="characters" spellcheck="false" required>
+  <label for="p2">Key, filled in by your password manager</label>
+  <input id="p2" name="password" type="password" autocomplete="current-password" maxlength="32" required>
+  <button type="submit">3. Check</button>
+  <button type="button" class="alt" id="again">Test another node</button>
+</form>
+<output id="outA" role="status"></output>
+</section>
+
+<section>
+<h2>B. Passkey</h2>
+<p class="soft">One passkey for all nodes. The password manager calculates each key (WebAuthn PRF).</p>
+<button type="button" id="mk">1. Create passkey</button>
+<button type="button" class="alt" id="calc">2. Calculate keys</button>
+<output id="outB" role="status"></output>
+</section>
+
+<section>
+<h2>Result to share</h2>
+<p class="soft">Contains no keys, only their public fingerprints.</p>
+<pre id="report"></pre>
+<button type="button" class="alt" id="copy">Copy result</button>
+<button type="button" class="alt" id="reset">Start over</button>
+<p class="soft" style="margin:12px 0 0">Afterwards, delete the test entries in your password manager.</p>
+</section>
+</main>
+
+<script>
+'use strict';
+const $ = id => document.getElementById(id);
+const hex = b => [...new Uint8Array(b)].map(x => x.toString(16).padStart(2, '0')).join('').toUpperCase();
+const unhex = s => Uint8Array.from(s.match(/../g), x => parseInt(x, 16));
+
+// Only public values are remembered: fingerprints, the passkey's ID and results.
+let mem = {fp: {}, res: {}};
+try { mem = JSON.parse(localStorage.getItem('gdfu-key-test')) || mem; } catch (e) {}
+function remember() {
+  try { localStorage.setItem('gdfu-key-test', JSON.stringify(mem)); } catch (e) {}
+  report();
+}
+function report() {
+  const lines = Object.entries(mem.res).map(([k, v]) => k + ': ' + v);
+  $('report').textContent = (lines.join('\n') || 'No result yet.') + '\n' + location.host + '\n' + navigator.userAgent;
+}
+function say(id, text, cls) { $(id).textContent = text; $(id).className = cls || ''; }
+
+// Same fingerprint as in the draft: first 4 bytes of AES-CMAC(K, 0x03).
+async function aes(key, block) {
+  const k = await crypto.subtle.importKey('raw', key, 'AES-CBC', false, ['encrypt']);
+  return new Uint8Array(await crypto.subtle.encrypt({name: 'AES-CBC', iv: new Uint8Array(16)}, k, block)).slice(0, 16);
+}
+async function fingerprint(key) {
+  let sub = await aes(key, new Uint8Array(16));
+  for (let n = 0; n < 2; n++) {
+    const carry = sub[0] >> 7;
+    sub = sub.map((v, i) => (v << 1 & 255) | (i < 15 ? sub[i + 1] >> 7 : 0));
+    if (carry) sub[15] ^= 0x87;
+  }
+  sub[0] ^= 0x03; sub[1] ^= 0x80;
+  return hex((await aes(key, sub)).slice(0, 4));
+}
+
+// ---- A: password entry ----
+let draft = null; // the test key, only until it is saved
+function showFill(on) {
+  draft = null; $('manual').hidden = true;
+  $('save').hidden = on; $('fill').hidden = !on;
+  $('p1').value = ''; $('p2').value = '';
+}
+$('gen').onclick = () => {
+  $('p1').value = hex(crypto.getRandomValues(new Uint8Array(16)));
+  $('p1').dispatchEvent(new Event('input', {bubbles: true}));
+  $('p1').dispatchEvent(new Event('change', {bubbles: true}));
+  say('outA', 'Test key created. Now tap Save and let your password manager store it.');
+};
+$('save').onsubmit = async e => {
+  e.preventDefault();
+  const id = $('u1').value.toUpperCase(), k = $('p1').value.trim();
+  if (!/^[0-9A-F]{32}$/i.test(k)) return say('outA', 'Tap "Create test key" first. Your password manager may have put its own password here.', 'bad');
+  mem.fp[id] = await fingerprint(unhex(k));
+  mem.res['Password ' + id] = 'saved, not checked yet';
+  remember();
+  // The form goes away after the submit. That is what makes managers offer to save.
+  $('p1').value = ''; $('save').hidden = true;
+  draft = {id, k}; $('manual').hidden = false;
+  history.pushState(null, '', '#check');
+  say('outA', '');
+};
+async function copyTo(btn, text) {
+  try { await navigator.clipboard.writeText(text); say('outA', btn.textContent.replace('Copy ', '').replace(/^./, c => c.toUpperCase()) + ' copied.'); }
+  catch (e) { say('outA', 'Copying is blocked here. Copy this by hand: ' + text); }
+}
+$('cpId').onclick = e => copyTo(e.target, draft.id);
+$('cpKey').onclick = e => copyTo(e.target, draft.k);
+$('cpUrl').onclick = e => copyTo(e.target, location.origin);
+$('saved').onclick = () => {
+  showFill(true); $('u2').value = '';
+  say('outA', 'Now tap into the Node ID field. Your password manager should offer the entry above the keyboard. Let it fill in both fields, then tap Check.');
+};
+$('fill').onsubmit = async e => {
+  e.preventDefault();
+  const id = $('u2').value.trim().toUpperCase(), k = $('p2').value.trim();
+  $('p2').value = '';
+  if (!/^[0-9A-F]{32}$/i.test(k)) return say('outA', 'That is not a node key: 32 hex digits expected.', 'bad');
+  const fp = await fingerprint(unhex(k)), good = fp === mem.fp[id];
+  mem.res['Password ' + id] = good ? 'OK, fingerprint ' + fp : 'WRONG key ' + fp + ', expected ' + (mem.fp[id] || 'an unknown node');
+  remember();
+  say('outA', good ? 'Works. Node ' + id + ' got the right key, fingerprint ' + fp + '. The key is already forgotten.' : 'Wrong key for node ' + id + '.', good ? 'ok' : 'bad');
+};
+$('again').onclick = () => {
+  showFill(false); $('u1').value = hex(crypto.getRandomValues(new Uint8Array(4)));
+  say('outA', 'A second node shows whether your password manager keeps two entries for this site.');
+};
+
+// ---- B: passkey with PRF ----
+const label = (id, ver) => new Uint8Array([...new TextEncoder().encode('GDFU node key v1'), ...unhex(id), ver >> 8, ver & 255]);
+async function toKey(prf) {
+  const m = await crypto.subtle.importKey('raw', prf, 'HKDF', false, ['deriveBits']);
+  return new Uint8Array(await crypto.subtle.deriveBits({name: 'HKDF', hash: 'SHA-256', salt: new Uint8Array(0), info: new TextEncoder().encode('GDFU node key v1')}, m, 128));
+}
+function fail(step, e) {
+  mem.res.Passkey = step + ' failed: ' + e.name; remember();
+  say('outB', step + ' didn\'t work: ' + e.name + '. ' + e.message, 'bad');
+}
+$('mk').onclick = async () => {
+  if (!window.PublicKeyCredential) return say('outB', 'This browser has no passkeys here.', 'bad');
+  try {
+    const c = await navigator.credentials.create({publicKey: {
+      rp: {name: 'GDFU key test'}, user: {id: crypto.getRandomValues(new Uint8Array(16)), name: 'GDFU key test', displayName: 'GDFU key test'},
+      challenge: crypto.getRandomValues(new Uint8Array(32)), pubKeyCredParams: [{type: 'public-key', alg: -7}, {type: 'public-key', alg: -257}],
+      authenticatorSelection: {residentKey: 'required', userVerification: 'required'}, extensions: {prf: {}}}});
+    const on = (c.getClientExtensionResults().prf || {}).enabled;
+    mem.cred = hex(c.rawId); mem.pfp = null;
+    mem.res.Passkey = 'created, PRF reported: ' + (on === undefined ? 'nothing' : on); remember();
+    say('outB', 'Passkey created. ' + (on ? 'It says it can calculate keys.' : 'It doesn\'t say that it can calculate keys, but only step 2 shows for sure.') + ' Now tap "Calculate keys".');
+  } catch (e) { fail('Creating the passkey', e); }
+};
+$('calc').onclick = async () => {
+  if (!window.PublicKeyCredential) return say('outB', 'This browser has no passkeys here.', 'bad');
+  try {
+    // Two nodes in one request: "first" and "second" are part of the standard.
+    const c = await navigator.credentials.get({publicKey: {
+      challenge: crypto.getRandomValues(new Uint8Array(32)), userVerification: 'required',
+      allowCredentials: mem.cred ? [{type: 'public-key', id: unhex(mem.cred)}] : [],
+      extensions: {prf: {eval: {first: label('01020304', 0), second: label('01020305', 0)}}}}});
+    const r = (c.getClientExtensionResults().prf || {}).results;
+    if (!r || !r.first) {
+      mem.res.Passkey = 'login works, but no PRF result'; remember();
+      return say('outB', 'The passkey works, but it can\'t calculate keys here.', 'bad');
+    }
+    const a = await fingerprint(await toKey(r.first)), b = r.second ? await fingerprint(await toKey(r.second)) : 'none';
+    const now = a + ' / ' + b, before = mem.pfp;
+    if (a === b || (before && before !== now)) {
+      mem.res.Passkey = 'NOT USABLE: ' + now + (before ? ', before ' + before : ''); remember();
+      return say('outB', 'The keys are not stable. Don\'t use this for node keys.\nNow: ' + now + '\nBefore: ' + (before || '-'), 'bad');
+    }
+    mem.pfp = now;
+    mem.res.Passkey = before ? 'OK, same keys again: ' + now : 'keys calculated once: ' + now; remember();
+    say('outB', before ? 'Works. The same keys came out again: ' + now : 'Keys calculated: ' + now + '\nTap "Calculate keys" again. They must be the same. Then try it once more after reopening the page.', before ? 'ok' : '');
+  } catch (e) { fail('Calculating', e); }
+};
+
+// ---- page ----
+$('copy').onclick = async () => {
+  try { await navigator.clipboard.writeText($('report').textContent); $('copy').textContent = 'Copied'; }
+  catch (e) { getSelection().selectAllChildren($('report')); $('copy').textContent = 'Selected, copy it now'; }
+};
+$('reset').onclick = () => { try { localStorage.removeItem('gdfu-key-test'); } catch (e) {} location.replace(location.pathname); };
+if (!isSecureContext || location.protocol === 'file:' || top !== self) {
+  $('env').hidden = false;
+  $('env').textContent = 'This test needs its own https address. Opened as a file or inside another page, password managers and passkeys don\'t work.';
+}
+showFill(Object.keys(mem.fp).length > 0);
+report();
+</script>
+</body>
+</html>
